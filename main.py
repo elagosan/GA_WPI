@@ -612,7 +612,7 @@ def parse_observation_tracker(raw_df):
 
     if not criteria_col:
         for col in df.columns:
-            sample = " ".join(df[col].astype(str).head(20)).upper()
+            sample = " ".join(map(str, df[col].head(20).to_numpy().ravel())).upper()
             if any(key in sample for key in ("HEALTH", "CUSTOMER", "LOGISTIC", "WORKPLACE")):
                 criteria_col = col
                 break
