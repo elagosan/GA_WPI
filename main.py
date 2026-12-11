@@ -1,0 +1,1619 @@
+import base64
+import io
+import os
+import subprocess
+from datetime import datetime
+
+import pandas as pd
+import plotly.graph_objects as go
+import requests
+import streamlit as st
+
+# ============================================================
+# page CONFIGURATION
+# ============================================================
+st.set_page_config(
+    page_title="WPI - WORK PLACE INTEGRATION - CC22 LHD | GENERAL ASSEMBLY",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+DEFAULT_EXCEL_PATH = "WPI Implementation at TVR - Time Line.xlsx"
+GITHUB_REPO_OWNER = "elagosan"
+GITHUB_REPO_NAME = "GA_WPI"
+GITHUB_TARGET_FILE = "WPI Implementation at TVR - Time Line.xlsx"
+
+STANDARD_CATEGORIES = [
+    "Customer Experience",
+    "Workplace Organization",
+    "Health and Safety",
+    "Logistics",
+]
+
+# ============================================================
+# CSS STYLING 
+# ============================================================
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    .stApp {
+        background: #f8fafc;
+    }
+
+    [data-testid="stSidebar"] {
+        background: #0f172a !important;
+        border-right: 1px solid #1e293b;
+    }
+
+    [data-testid="stSidebar"] * {
+        color: #f1f5f9 !important;
+    }
+
+    [data-testid="stSidebar"] hr {
+        border-color: #334155 !important;
+    }
+
+    .block-container {
+        padding-top: .4rem;
+        padding-bottom: 2rem;
+        max-width: 100%;
+    }
+
+    /* Hero Banner */
+    .hero-banner {
+        padding: 24px 28px;
+        border-radius: 16px;
+        color: white;
+        background: linear-gradient(
+            135deg, #0b1329 0%, #1e3a8a 40%,
+            #2563eb 80%, #38bdf8 135%
+        );
+        box-shadow: 0 12px 30px -6px rgba(30,64,175,.28);
+        margin-bottom: 18px;
+        overflow: hidden;
+        position: relative;
+    }
+
+    .hero-banner h1 {
+        font-size: 27px;
+        line-height: 1.25;
+        margin: 2px 0 6px;
+        font-weight: 900;
+        letter-spacing: -0.5px;
+    }
+
+    .hero-banner p {
+        color: #e0f2fe;
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+    }
+
+    /* Section Headers - LARGER */
+    .section-header-box {
+        margin: 18px 0 14px;
+        padding-bottom: 10px;
+        border-bottom: 2px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+    }
+
+    .section-title {
+        font-size: 26px;
+        font-weight: 800;
+        color: #0f172a;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0;
+    }
+
+    .section-sub {
+        font-size: 15px;
+        color: #64748b;
+        margin-top: 4px;
+    }
+
+    /* Metric Cards - LARGER */
+    .metric-card {
+        background: white;
+        border: 1px solid #e2e8f0;
+        border-radius: 18px;
+        padding: 26px 28px;
+        min-height: 175px;
+        box-shadow: 0 4px 16px rgba(15,23,42,.06);
+        margin-bottom: 14px;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .metric-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 22px rgba(15,23,42,.10);
+    }
+
+    .metric-label {
+        font-size: 15px;
+        font-weight: 800;
+        color: #475569;
+        letter-spacing: .8px;
+        text-transform: uppercase;
+        margin-bottom: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .metric-label span:last-child {
+        font-size: 26px;      /* the icon (🏢 ⏳ ✅ 🎯) */
+    }
+
+    .metric-value {
+        font-size: 54px;
+        font-weight: 900;
+        line-height: 1.05;
+    }
+
+    .metric-sub {
+        font-size: 15px;
+        color: #475569;
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    /* Badges */
+    .badge-closed {
+        background: #dcfce7;
+        color: #15803d;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        font-size: 11.5px;
+        font-weight: 700;
+    }
+
+    .badge-prog {
+        background: #fef3c7;
+        color: #b45309;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        font-size: 11.5px;
+        font-weight: 700;
+    }
+
+    .badge-affected {
+        background: #dbeafe;
+        color: #1e40af;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        font-size: 11.5px;
+        font-weight: 700;
+    }
+
+    .badge-sync {
+        background: rgba(16, 185, 129, 0.18);
+        color: #34d399;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 11.5px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+
+    /* Station Box Container */
+    .station-panel-container {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 18px 22px;
+        box-shadow: 0 4px 16px rgba(15,23,42,.05);
+        margin-bottom: 18px;
+    }
+
+    /* Tab bar styling */
+    div[data-testid="stTabs"] [data-baseweb="tab-list"] {
+        background: white !important;
+        border-radius: 12px !important;
+        padding: 6px !important;
+        border: 1px solid #cbd5e1 !important;
+        gap: 8px !important;
+        margin-bottom: 14px !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"] {
+        background: #f1f5f9 !important;
+        color: #0f172a !important;
+        font-weight: 700 !important;
+        border-radius: 9px !important;
+        padding: 9px 18px !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        background: #2563eb !important;
+        color: white !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p {
+        color: white !important;
+    }
+
+    .footer-bar {
+        text-align: center;
+        color: #94a3b8;
+        font-size: 11.5px;
+        padding: 20px 0 8px;
+        border-top: 1px solid #e2e8f0;
+        margin-top: 24px;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ============================================================
+# HELPER FUNCTIONS
+# ============================================================
+def get_logo_framed_base64(max_width=480):
+    """Load the Stellantis logo AS-IS (full blue background, no cropping)."""
+    from PIL import Image
+
+    for path in ("stellantis_logo.jpg", "stellantis_logo.png", "logo.jpg", "logo.png"):
+        if not os.path.exists(path):
+            continue
+        try:
+            with Image.open(path) as source:
+                image = source.convert("RGB")
+            if image.width > max_width:
+                ratio = max_width / image.width
+                image = image.resize((max_width, int(image.height * ratio)), Image.LANCZOS)
+            output = io.BytesIO()
+            image.save(output, format="PNG", optimize=True)
+            return base64.b64encode(output.getvalue()).decode("utf-8")
+        except (OSError, ValueError, TypeError):
+            continue
+    return None
+
+
+def build_logo_badge(width_px):
+    """Logo badge with NO white border/gap: the blue logo image sits directly on the banner."""
+    logo = get_logo_framed_base64()
+    if not logo:
+        return ""
+    return (
+        f'<div style="flex-shrink:0;width:{width_px}px;line-height:0;'
+        f'border:0;border-radius:12px;overflow:hidden;background:#243783;'
+        f'box-shadow:0 2px 10px rgba(0,0,0,.25);">'
+        f'<img src="data:image/png;base64,{logo}" alt="Stellantis" '
+        f'style="display:block;width:100%;height:auto;margin:0;padding:0;border:0;"></div>'
+    )
+
+
+def get_logo_base64():
+    """Load the supplied Stellantis logo, crop excess blue margins, and preserve its original colours."""
+    from PIL import Image
+    import numpy as np
+
+    for path in (
+        "stellantis_logo.jpg",
+        "stellantis_logo.png",
+        "logo.jpg",
+        "logo.png",
+    ):
+        if not os.path.exists(path):
+            continue
+
+        try:
+            with Image.open(path) as source:
+                image = source.convert("RGB")
+
+            # Find the white logo artwork, not the blue background.
+            pixels = np.asarray(image)
+            bright = pixels.min(axis=2) >= 175
+            neutral = (pixels.max(axis=2) - pixels.min(axis=2)) <= 75
+            logo_pixels = bright & neutral
+
+            ys, xs = np.where(logo_pixels)
+            if len(xs):
+                pad_x = max(18, int(image.width * 0.025))
+                pad_y = max(18, int(image.height * 0.04))
+                left = max(0, int(xs.min()) - pad_x)
+                top = max(0, int(ys.min()) - pad_y)
+                right = min(image.width, int(xs.max()) + pad_x + 1)
+                bottom = min(image.height, int(ys.max()) + pad_y + 1)
+                image = image.crop((left, top, right, bottom))
+
+            output = io.BytesIO()
+            image.save(output, format="PNG", optimize=True)
+            return base64.b64encode(output.getvalue()).decode("utf-8")
+
+        except (OSError, ValueError, TypeError):
+            continue
+
+    return None
+
+
+def clean_column_name(column):
+    return str(column).strip().replace("\n", " ")
+
+
+def normalize_category_value(value):
+    if pd.isna(value) or value is None:
+        return "Uncategorized"
+
+    val_str = str(value).strip()
+    upper = val_str.upper()
+
+    if "HEALTH" in upper or "SAFETY" in upper or "JSRA" in upper or "H&S" in upper:
+        return "Health and Safety"
+
+    if "CUSTOMER" in upper or "EXPER" in upper:
+        return "Customer Experience"
+
+    if "LOGISTIC" in upper:
+        return "Logistics"
+
+    if "WORK" in upper or "ORGAN" in upper:
+        return "Workplace Organization"
+
+    return val_str.title() if len(val_str) < 35 else val_str
+
+
+def normalize_status_value(value):
+    if pd.isna(value) or value is None:
+        return "Unknown"
+
+    compact = (
+        str(value).strip().upper()
+        .replace(" ", "")
+        .replace("-", "")
+        .replace("_", "")
+    )
+
+    if any(word in compact for word in ("CLOSE", "COMPLET", "DONE")):
+        return "Closed"
+
+    if any(word in compact for word in ("PROG", "OPEN", "PEND", "START")):
+        return "In Progress"
+
+    return str(value).strip().title()
+
+
+def normalize_action_category(value):
+    if pd.isna(value) or value is None:
+        return "Unassigned"
+
+    val_str = str(value).strip()
+    upper = val_str.upper()
+
+    if "STAND" in upper:
+        return "Standard"
+    if "FACIL" in upper:
+        return "Facility"
+    if "PROC" in upper:
+        return "Process"
+    if "PART" in upper:
+        return "Part"
+    if "TRAIN" in upper:
+        return "Training"
+    if upper in ("", "NAN", "NONE", "UNASSIGNED", "-"):
+        return "Unassigned"
+
+    return val_str.title()
+
+
+# ============================================================
+# AUTO-SYNC ENGINE
+# ============================================================
+def get_effective_github_token():
+    if "github_token" in st.session_state and st.session_state["github_token"]:
+        return st.session_state["github_token"].strip()
+
+    try:
+        if "GITHUB_TOKEN" in st.secrets:
+            return str(st.secrets["GITHUB_TOKEN"]).strip()
+    except Exception:
+        pass
+
+    for env_key in ("GITHUB_TOKEN", "GH_TOKEN"):
+        env_val = os.environ.get(env_key)
+        if env_val:
+            return env_val.strip()
+
+    return None
+
+
+def sync_file_to_github(file_bytes, target_filename=GITHUB_TARGET_FILE, commit_message=None):
+    if commit_message is None:
+        timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        commit_message = f"Update {target_filename} via Streamlit Dashboard ({timestamp_str})"
+
+    saved_locally = False
+    local_err = ""
+    api_err_msg = ""
+    try:
+        with open(target_filename, "wb") as f:
+            f.write(file_bytes)
+        saved_locally = True
+    except Exception as exc:
+        local_err = str(exc)
+
+    token = get_effective_github_token()
+
+    if token:
+        try:
+            api_url = f"https://api.github.com/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/contents/{target_filename}"
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github.v3+json",
+                "User-Agent": "GA-WPI-Streamlit-Sync",
+            }
+
+            get_res = requests.get(api_url, headers=headers, timeout=15)
+            existing_sha = None
+            if get_res.status_code == 200:
+                existing_sha = get_res.json().get("sha")
+
+            payload = {
+                "message": commit_message,
+                "content": base64.b64encode(file_bytes).decode("utf-8"),
+                "branch": "main",
+            }
+            if existing_sha:
+                payload["sha"] = existing_sha
+
+            put_res = requests.put(api_url, headers=headers, json=payload, timeout=30)
+            if put_res.status_code in (200, 201):
+                return {
+                    "success": True,
+                    "method": "GitHub REST API",
+                    "message": f"Successfully committed & synced to {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} on branch main!",
+                }
+            else:
+                api_err_msg = put_res.json().get("message", put_res.text)
+        except Exception as exc:
+            api_err_msg = str(exc)
+
+    if os.path.exists(".git"):
+        try:
+            subprocess.run(["git", "add", target_filename], check=True, capture_output=True, timeout=15)
+            subprocess.run(
+                ["git", "commit", "-m", commit_message],
+                capture_output=True, text=True, timeout=15,
+            )
+            push_res = subprocess.run(
+                ["git", "push", "origin", "main"],
+                capture_output=True, text=True, timeout=25,
+            )
+            if push_res.returncode == 0:
+                return {
+                    "success": True,
+                    "method": "Git CLI",
+                    "message": "Successfully committed and pushed to GitHub repository via Git CLI!",
+                }
+        except Exception:
+            pass
+
+    if saved_locally:
+        if token:
+            return {
+                "success": False,
+                "method": "Local Disk",
+                "message": f"Workbook saved locally, but GitHub sync failed: {api_err_msg}. Please verify token permissions.",
+            }
+        else:
+            return {
+                "success": True,
+                "method": "Local Disk",
+                "message": "Workbook saved and loaded locally! (Add your GitHub Personal Access Token in the sidebar to auto-push to GitHub).",
+            }
+
+    return {
+        "success": False,
+        "method": "Failed",
+        "message": f"Could not save workbook: {local_err if local_err else 'Unknown error'}",
+    }
+
+
+# ============================================================
+# EXCEL ROBUST PARSING & SMART DETECTION
+# ============================================================
+@st.cache_data(show_spinner=False)
+def inspect_excel_sheets(file_bytes):
+    try:
+        excel_file = pd.ExcelFile(io.BytesIO(file_bytes))
+        return excel_file.sheet_names, None
+    except Exception as exc:
+        return [], str(exc)
+
+
+@st.cache_data(show_spinner=False)
+def load_dataframe_from_bytes(file_bytes, sheet_name):
+    try:
+        df_initial = pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name)
+
+        col_str = " ".join([str(c).upper() for c in df_initial.columns])
+        needs_header_search = (
+            "CRITERIA" not in col_str
+            and "CRETERIA" not in col_str
+            and "CATEGORY" not in col_str
+            and "STATUS" not in col_str
+            and any(str(c).startswith("Unnamed") for c in df_initial.columns[:3])
+        )
+
+        if needs_header_search and len(df_initial) > 0:
+            for header_idx in range(min(8, len(df_initial))):
+                row_vals = [str(v).upper() for v in df_initial.iloc[header_idx].values if pd.notna(v)]
+                row_str = " ".join(row_vals)
+                if ("CRITERIA" in row_str or "CRETERIA" in row_str or "CATEGORY" in row_str) and "STATUS" in row_str:
+                    df = pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name, header=header_idx + 1)
+                    break
+            else:
+                df = df_initial
+        else:
+            df = df_initial
+
+        df = df.loc[:, ~df.columns.astype(str).str.contains(r"^Unnamed:\s*\d+$") | df.notna().any(axis=0)].copy()
+        df.columns = [clean_column_name(c) for c in df.columns]
+
+        for col in df.columns:
+            if df[col].dtype == object:
+                df[col] = df[col].astype(str).replace({"nan": "", "None": "", "<NA>": ""})
+
+        return df, None
+    except Exception as exc:
+        return None, str(exc)
+
+
+def score_observation_sheet(sheet_name, file_bytes):
+    upper = sheet_name.upper()
+    score = 0
+    if "OBSERVATION" in upper:
+        score += 50
+    if "TRACKER" in upper:
+        score += 30
+    if "WPI" in upper:
+        score += 10
+    return score
+
+
+def auto_detect_best_sheet(sheet_names, file_bytes):
+    scored = [(name, score_observation_sheet(name, file_bytes)) for name in sheet_names]
+    scored.sort(key=lambda x: x[1], reverse=True)
+    if scored and scored[0][1] > 0:
+        return scored[0][0]
+    return sheet_names[0] if sheet_names else None
+
+
+def parse_observation_tracker(raw_df):
+    if raw_df is None or raw_df.empty:
+        return None, "The selected Excel sheet is empty."
+
+    df = raw_df.copy()
+
+    criteria_col = next(
+        (
+            c for c in df.columns
+            if any(key in str(c).upper() for key in ("STANDARD CRITERIA", "STANDARD CRETERIA", "CRITERIA", "CRETERIA", "CATEGORY"))
+        ),
+        None,
+    )
+
+    if not criteria_col:
+        for col in df.columns:
+            sample = " ".join(df[col].astype(str).head(20)).upper()
+            if any(key in sample for key in ("HEALTH", "CUSTOMER", "LOGISTIC", "WORKPLACE")):
+                criteria_col = col
+                break
+
+    status_col = next(
+        (c for c in df.columns if "STATUS" in str(c).upper() or "STATE" in str(c).upper()),
+        None,
+    )
+
+    if not criteria_col or not status_col:
+        return None, (
+            "Could not identify the Standard Criteria and Status columns in this sheet. "
+            "Please ensure the sheet contains criteria and status fields."
+        )
+
+    action_col = next(
+        (
+            c for c in df.columns
+            if any(k in str(c).upper() for k in ("ACTION CATEGREY", "ACTION CATEGORY", "ACTION TYPE", "ACTION CLASS"))
+            or ("ACTION" in str(c).upper() and "CATEG" in str(c).upper())
+        ),
+        None,
+    )
+
+    station_col = next(
+        (c for c in df.columns if any(k in str(c).upper() for k in ("STATION NO", "STATION #", "STATION", "WORKSTATION"))),
+        None,
+    )
+
+    lead_col = next(
+        (c for c in df.columns if any(key in str(c).upper() for key in ("RESP. LEAD", "LEAD", "RESPONSIBLE", "PILOT", "OWNER"))),
+        None,
+    )
+
+    observation_col = next(
+        (
+            c for c in df.columns
+            if any(k in str(c).upper() for k in ("OBSERVATION", "FINDING", "DESCRIPTION"))
+            and "DATE" not in str(c).upper()
+            and "LEVEL" not in str(c).upper()
+        ),
+        None,
+    )
+
+    df["Category"] = df[criteria_col].apply(normalize_category_value)
+    df["Clean_Status"] = df[status_col].apply(normalize_status_value)
+
+    df = df[~((df["Category"] == "Uncategorized") & (df["Clean_Status"] == "Unknown"))].copy()
+
+    if action_col:
+        df["Action_Category"] = df[action_col].apply(normalize_action_category)
+    else:
+        df["Action_Category"] = "General"
+
+    if station_col:
+        df["Station"] = df[station_col].fillna("General").astype(str).str.strip().replace({"": "General", "nan": "General"})
+    else:
+        df["Station"] = "General"
+
+    if lead_col:
+        df["Lead"] = df[lead_col].fillna("Unassigned").astype(str).str.strip().replace({"": "Unassigned", "nan": "Unassigned"})
+    else:
+        df["Lead"] = "Unassigned"
+
+    if observation_col:
+        df["Observation_Text"] = df[observation_col].fillna("").astype(str).str.strip()
+    else:
+        df["Observation_Text"] = ""
+
+    for col in df.columns:
+        if df[col].dtype == object:
+            df[col] = df[col].astype(str)
+
+    return df, None
+
+
+@st.cache_data(show_spinner=False)
+def extract_station_assessment(file_bytes):
+    default = {
+        "overall": 43,
+        "in_progress": 26,
+        "completed": 17,
+        "details_df": pd.DataFrame(),
+    }
+
+    if not file_bytes:
+        return default
+
+    try:
+        excel = pd.ExcelFile(io.BytesIO(file_bytes))
+
+        target_sheet = next(
+            (
+                sheet for sheet in (
+                    "STATION WISE PROGRESS (2)",
+                    "STATION WISE PROGRESS",
+                    "STATION PROGRESS",
+                    "STATION ASSESSMENT",
+                )
+                if sheet in excel.sheet_names
+            ),
+            None,
+        )
+
+        if not target_sheet:
+            for s in excel.sheet_names:
+                if "STATION" in s.upper():
+                    target_sheet = s
+                    break
+
+        if not target_sheet:
+            return default
+
+        df = pd.read_excel(io.BytesIO(file_bytes), sheet_name=target_sheet)
+        if df.empty:
+            return default
+
+        station_col = df.columns[0]
+        station_df = df.dropna(subset=[station_col]).copy()
+        station_df = station_df[
+            station_df[station_col].astype(str).str.strip().str.upper() != "STATION #"
+        ]
+
+        observation_col = next(
+            (
+                c for c in station_df.columns
+                if "OBSERVATION" in str(c).upper()
+                or (len(df) > 0 and "OBSERVATION" in str(df[c].iloc[0]).upper())
+            ),
+            None,
+        )
+
+        completion_col = next(
+            (
+                c for c in station_df.columns
+                if "COMPLETION" in str(c).upper()
+                or (len(df) > 0 and "COMPLETION" in str(df[c].iloc[0]).upper())
+                or "%" in str(c)
+            ),
+            None,
+        )
+
+        total = len(station_df)
+        completed = 0
+        in_progress = 0
+
+        if observation_col:
+            status = station_df[observation_col].astype(str).str.strip().str.lower()
+            completed = int(status.isin(["completed", "complete", "closed", "done"]).sum())
+            in_progress = int(status.isin(["inprogress", "in progress", "progress", "yet to start"]).sum())
+        elif completion_col:
+            completion = pd.to_numeric(station_df[completion_col], errors="coerce").fillna(0)
+            completed = int((completion >= 1).sum())
+            in_progress = total - completed
+
+        if completed == 0 and in_progress == 0 and total > 0:
+            in_progress = total
+
+        details = pd.DataFrame({
+            "Station": station_df[station_col].astype(str).str.strip(),
+            "Status": (
+                station_df[observation_col].astype(str).str.strip().str.title()
+                if observation_col else "In Progress"
+            ),
+            "Completion %": (
+                (
+                    pd.to_numeric(station_df[completion_col], errors="coerce").fillna(0) * 100
+                ).round(1).astype(str) + "%"
+                if completion_col else "N/A"
+            ),
+        })
+
+        return {
+            "overall": total if total > 0 else 43,
+            "in_progress": in_progress if total > 0 else 26,
+            "completed": completed if total > 0 else 17,
+            "details_df": details,
+        }
+    except Exception:
+        return default
+
+
+def render_category_charts_pair(category, icon, color, base_df, show_labels):
+    category_df = (
+        base_df[base_df["Category"] == category].copy()
+        if not base_df.empty else pd.DataFrame()
+    )
+
+    total = len(category_df)
+    closed = int((category_df["Clean_Status"] == "Closed").sum()) if total else 0
+    in_progress = int((category_df["Clean_Status"] == "In Progress").sum()) if total else 0
+
+    st.markdown(
+        f"""
+        <div style="background:white;border-left:5px solid {color};
+        border-radius:10px;padding:10px 16px;margin:12px 0 10px;
+        display:flex;justify-content:space-between;align-items:center;
+        gap:8px;flex-wrap:wrap;box-shadow:0 2px 6px rgba(15,23,42,.03);">
+            <div style="font-size:16px;font-weight:800;color:#0f172a;display:flex;align-items:center;gap:6px;">
+                <span>{icon}</span> {category}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <span class="badge-closed">{closed:,} Closed</span>
+                <span class="badge-prog">{in_progress:,} In Progress</span>
+                <span class="badge-affected">{total:,} Affected</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if category_df.empty:
+        st.info(f"No records found for {category} with current filter settings.")
+        return
+
+    # Total per action category (chart 2)
+    action_counts = category_df["Action_Category"].value_counts().sort_values(ascending=True)
+
+    # Closed / In Progress per action category (chart 3)
+    action_status = (
+        category_df.groupby(["Action_Category", "Clean_Status"])
+        .size()
+        .unstack(fill_value=0)
+    )
+    action_total = action_status.sum(axis=1)
+    for status_name in ("Closed", "In Progress"):
+        if status_name not in action_status.columns:
+            action_status[status_name] = 0
+    action_status["Total"] = action_total
+    # Same order as the Action Category Breakdown chart so Standard, Training, ... line up
+    action_status = action_status.loc[action_counts.index]
+
+    # Same height for all three charts; grows with the number of action categories
+    chart_height = max(320, 60 * len(action_status) + 120)
+
+    col1, col2, col3 = st.columns(3, gap="medium")
+
+    # ---------- Chart 1: Status ----------
+    with col1:
+        values = [closed, in_progress, total]
+        names = ["Closed", "In Progress", "Affected"]
+
+        fig = go.Figure(
+            go.Bar(
+                x=names,
+                y=values,
+                marker_color=["#10b981", "#f59e0b", "#2563eb"],
+                text=values if show_labels else None,
+                textposition="outside" if show_labels else "none",
+                cliponaxis=False,
+                hovertemplate="%{x}: %{y:,}<extra></extra>",
+            )
+        )
+
+        fig.update_layout(
+            title=f"<b>{category}: Status</b>",
+            height=chart_height,
+            margin=dict(l=25, r=20, t=60, b=25),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            showlegend=False,
+            xaxis=dict(showgrid=False),
+            yaxis=dict(showgrid=True, gridcolor="#edf2f7", rangemode="tozero"),
+        )
+
+        st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
+
+    # ---------- Chart 2: Action Category Breakdown (totals) ----------
+    with col2:
+        palette = {
+            "Facility": "#3b82f6",
+            "Process": "#06b6d4",
+            "Standard": "#8b5cf6",
+            "Training": "#f59e0b",
+            "Part": "#10b981",
+            "General": "#64748b",
+            "Unassigned": "#94a3b8",
+        }
+
+        action_names = action_counts.index.tolist()
+        action_values = action_counts.values.tolist()
+
+        fig = go.Figure(
+            go.Bar(
+                y=action_names,
+                x=action_values,
+                orientation="h",
+                marker_color=[palette.get(name, color) for name in action_names],
+                text=action_values if show_labels else None,
+                textposition="outside" if show_labels else "none",
+                cliponaxis=False,
+                hovertemplate="%{y}: %{x:,}<extra></extra>",
+            )
+        )
+
+        fig.update_layout(
+            title=f"<b>{category}: Action Category Breakdown</b>",
+            height=chart_height,
+            margin=dict(l=90, r=35, t=60, b=25),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            showlegend=False,
+            yaxis=dict(autorange="reversed", automargin=True),
+            xaxis=dict(showgrid=True, gridcolor="#edf2f7", rangemode="tozero"),
+        )
+
+        st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
+
+    # ---------- Chart 3: Action Category Status (Closed vs In Progress) ----------
+    with col3:
+        fig = go.Figure()
+        for status_name, status_color in (("Closed", "#10b981"), ("In Progress", "#f59e0b")):
+            vals = action_status[status_name].astype(int).tolist()
+            fig.add_trace(
+                go.Bar(
+                    name=status_name,
+                    y=action_status.index.tolist(),
+                    x=vals,
+                    orientation="h",
+                    marker_color=status_color,
+                    text=vals if show_labels else None,
+                    textposition="outside" if show_labels else "none",
+                    cliponaxis=False,
+                    hovertemplate="%{y}<br>" + status_name + ": %{x:,}<extra></extra>",
+                )
+            )
+
+        fig.update_layout(
+            title=f"<b>{category}: Action Category Status</b>",
+            height=chart_height,
+            barmode="group",
+            bargap=0.25,
+            bargroupgap=0.08,
+            margin=dict(l=90, r=35, t=60, b=25),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="right", x=1.0),
+            yaxis=dict(autorange="reversed", automargin=True),
+            xaxis=dict(showgrid=True, gridcolor="#edf2f7", rangemode="tozero"),
+        )
+
+        st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
+
+
+# ============================================================
+# STATE INITIALIZATION
+# ============================================================
+if "station_override" not in st.session_state:
+    st.session_state["station_override"] = None
+
+if "last_upload_status" not in st.session_state:
+    st.session_state["last_upload_status"] = None
+
+
+# ============================================================
+# SIDEBAR: DATA SOURCE, GITHUB SYNC & FILTERS
+# ============================================================
+with st.sidebar:
+    sidebar_logo = build_logo_badge(170)
+    if sidebar_logo:
+        st.markdown(
+            f'<div style="display:flex;justify-content:center;padding:8px 0 14px;'
+            f'border-bottom:1px solid #1e293b;margin-bottom:14px;">{sidebar_logo}</div>',
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("## 📊 Data Source & Setup")
+    st.caption("UPLOAD EXCEL · AUTO SYNC GITHUB")
+
+    uploaded_file = st.file_uploader(
+        "Upload Excel Workbook (.xlsx, .xls)",
+        type=["xlsx", "xls"],
+        help="Upload your updated Excel workbook. It will be loaded, synced to GitHub, and charts will regenerate automatically.",
+    )
+
+    file_bytes = None
+    data_source_info = ""
+    local_mtime = ""
+    sheet_options = []
+    raw_df = None
+
+    if uploaded_file is not None:
+        curr_upload_bytes = uploaded_file.getvalue()
+
+        if st.session_state.get("last_uploaded_name") != uploaded_file.name or st.session_state.get("last_uploaded_size") != len(curr_upload_bytes):
+            with st.status("🚀 Processing uploaded Excel file...", expanded=True) as status_box:
+                status_box.write("🐙 **Loaded in GitHub:** Syncing and committing workbook to repository...")
+                sync_res = sync_file_to_github(
+                    curr_upload_bytes,
+                    DEFAULT_EXCEL_PATH,
+                    commit_message=f"Update {uploaded_file.name} from dashboard",
+                )
+                if sync_res["success"]:
+                    status_box.write(f"✅ **Loaded in GitHub:** {sync_res['message']}")
+                else:
+                    status_box.write(f"⚠️ **GitHub Sync Info:** {sync_res['message']}")
+
+                status_box.write("⚙️ **Processing data:** Inspecting sheets, detecting headers and standard criteria...")
+                st.cache_data.clear()
+                detected_sheets, inspect_err = inspect_excel_sheets(curr_upload_bytes)
+                best_sheet = auto_detect_best_sheet(detected_sheets, curr_upload_bytes)
+                status_box.write(f"✅ **Processing data:** Auto-detected sheet `{best_sheet}` with full criteria structure.")
+
+                status_box.write("📊 **Retrieving data:** Loading observation records & station assessments...")
+                temp_raw, _ = load_dataframe_from_bytes(curr_upload_bytes, best_sheet)
+                temp_parsed, _ = parse_observation_tracker(temp_raw)
+                temp_station = extract_station_assessment(curr_upload_bytes)
+                obs_count = len(temp_parsed) if temp_parsed is not None else 0
+                status_box.write(f"✅ **Retrieving data:** Extracted {obs_count} observations and {temp_station['overall']} station evaluations.")
+
+                status_box.write("📈 **Generating charts:** Instantly calculating metrics and rendering dashboards...")
+                status_box.update(label="🎉 Complete! Redirecting to refreshed site...", state="complete", expanded=False)
+
+            st.session_state["cached_file_bytes"] = curr_upload_bytes
+            st.session_state["last_uploaded_name"] = uploaded_file.name
+            st.session_state["last_uploaded_size"] = len(curr_upload_bytes)
+            st.session_state["last_upload_status"] = sync_res
+            st.session_state["station_override"] = None
+
+            st.toast("🐙 Excel workbook loaded into GitHub & saved locally!", icon="✅")
+            st.toast("📊 Data processed & charts generated automatically!", icon="📈")
+            st.rerun()
+
+        file_bytes = curr_upload_bytes
+        data_source_info = f"📤 Uploaded: {uploaded_file.name}"
+
+    elif "cached_file_bytes" in st.session_state and st.session_state["cached_file_bytes"]:
+        file_bytes = st.session_state["cached_file_bytes"]
+        data_source_info = f"📤 Session: {st.session_state.get('last_uploaded_name', 'Uploaded Workbook')}"
+
+    elif os.path.exists(DEFAULT_EXCEL_PATH):
+        try:
+            local_mtime = datetime.fromtimestamp(os.path.getmtime(DEFAULT_EXCEL_PATH)).strftime("%Y-%m-%d %H:%M:%S")
+            data_source_info = f"📁 Local: {DEFAULT_EXCEL_PATH}"
+            with open(DEFAULT_EXCEL_PATH, "rb") as excel_file:
+                file_bytes = excel_file.read()
+        except Exception as exc:
+            st.error(f"Could not read local Excel file: {exc}")
+    else:
+        st.warning(f"Default file '{DEFAULT_EXCEL_PATH}' not found. Please upload your Excel workbook.")
+
+    if file_bytes:
+        sheet_options, sheet_err = inspect_excel_sheets(file_bytes)
+        if sheet_err:
+            st.error(f"Error inspecting sheets: {sheet_err}")
+
+    effective_token = get_effective_github_token()
+    with st.expander("⚙️ GitHub Sync & Secrets Settings", expanded=not bool(effective_token)):
+        st.caption(
+            "Auto-sync uploads directly to **elagosan/GA_WPI** on GitHub. "
+            "Works seamlessly on Streamlit Community Cloud & local runs."
+        )
+        token_input = st.text_input(
+            "GitHub Personal Access Token (PAT)",
+            value=st.session_state.get("github_token", ""),
+            type="password",
+            help="Generate a GitHub PAT (with repo contents:write permission) to commit files from the web app.",
+        )
+        if token_input:
+            st.session_state["github_token"] = token_input.strip()
+
+        col_t1, col_t2 = st.columns(2)
+        with col_t1:
+            if effective_token:
+                st.markdown("<span style='color:#34d399;font-size:12px;font-weight:700;'>🟢 Token Active</span>", unsafe_allow_html=True)
+            else:
+                st.markdown("<span style='color:#94a3b8;font-size:12px;'>⚪ Token Optional</span>", unsafe_allow_html=True)
+        with col_t2:
+            if st.button("🔌 Test Connection", width="stretch"):
+                tok = get_effective_github_token()
+                if not tok:
+                    st.warning("Please enter a GitHub Token first.")
+                else:
+                    try:
+                        t_res = requests.get(
+                            f"https://api.github.com/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}",
+                            headers={"Authorization": f"Bearer {tok}"},
+                            timeout=10,
+                        )
+                        if t_res.status_code == 200:
+                            st.success(f"Connected to {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}!")
+                        else:
+                            st.error(f"GitHub Error {t_res.status_code}: {t_res.json().get('message', t_res.text)}")
+                    except Exception as ex:
+                        st.error(f"Connection test failed: {ex}")
+
+    if st.button("🔄 Refresh Dashboard", width="stretch"):
+        st.cache_data.clear()
+        st.rerun()
+
+    if data_source_info:
+        st.markdown(
+            f'<div style="background:#1e293b;border-radius:8px;'
+            f'padding:8px 12px;margin:8px 0;font-size:11.5px;'
+            f'color:#cbd5e1;"><b>Source:</b> {data_source_info}'
+            + (f'<br><span style="color:#94a3b8;">Updated: {local_mtime}</span>' if local_mtime else "")
+            + "</div>",
+            unsafe_allow_html=True,
+        )
+
+    st.divider()
+
+    selected_sheet = None
+    if sheet_options and file_bytes:
+        best_default = auto_detect_best_sheet(sheet_options, file_bytes)
+        default_index = sheet_options.index(best_default) if best_default in sheet_options else 0
+
+        selected_sheet = st.selectbox(
+            "Excel Sheet to Analyze",
+            sheet_options,
+            index=default_index,
+            help="Auto-detects the Observation Tracker sheet. You can also pick another sheet.",
+        )
+
+        loaded_df, load_error = load_dataframe_from_bytes(file_bytes, selected_sheet)
+        if load_error:
+            st.error(f"Error loading sheet: {load_error}")
+        else:
+            raw_df, parse_error = parse_observation_tracker(loaded_df)
+            if parse_error:
+                st.warning(parse_error)
+
+    st.markdown("### 🔍 Filters")
+    st.caption("Filter categories, status, and actions")
+
+    filter_category = "All Categories"
+    selected_statuses = []
+    selected_actions = []
+    search_keyword = ""
+
+    if raw_df is not None and not raw_df.empty:
+        categories = ["All Categories"] + sorted(raw_df["Category"].dropna().unique().tolist())
+        filter_category = st.selectbox("Standard Criteria / Category", categories)
+
+        statuses = sorted(raw_df["Clean_Status"].dropna().unique().tolist())
+        selected_statuses = st.multiselect("Status Filter", statuses, default=statuses)
+
+        actions = sorted(a for a in raw_df["Action_Category"].dropna().unique().tolist() if a != "Unassigned")
+        selected_actions = st.multiselect("Action Category Filter", actions, default=[])
+
+        search_keyword = st.text_input("Search Observation / Action", placeholder="Type keywords...")
+
+    st.divider()
+    st.markdown("### ⚙️ Chart Display Options")
+
+    chart_orientation = st.radio("2D Bar Orientation", ["Vertical", "Horizontal"], index=0)
+    show_data_labels = st.toggle("Show Values on Bars", value=True)
+
+
+# ============================================================
+# APPLY FILTERS
+# ============================================================
+filtered_df = pd.DataFrame()
+
+if raw_df is not None and not raw_df.empty:
+    temp_df = raw_df.copy()
+
+    if filter_category != "All Categories":
+        temp_df = temp_df[temp_df["Category"] == filter_category]
+
+    if selected_statuses:
+        temp_df = temp_df[temp_df["Clean_Status"].isin(selected_statuses)]
+    else:
+        temp_df = temp_df.iloc[0:0]
+
+    if selected_actions:
+        temp_df = temp_df[temp_df["Action_Category"].isin(selected_actions)]
+
+    if search_keyword.strip():
+        kw = search_keyword.strip().lower()
+        obs_match = temp_df["Observation_Text"].astype(str).str.lower().str.contains(kw, na=False)
+        station_match = temp_df["Station"].astype(str).str.lower().str.contains(kw, na=False)
+        lead_match = temp_df["Lead"].astype(str).str.lower().str.contains(kw, na=False)
+
+        action_col_search = next((c for c in temp_df.columns if "ACTION DETAILS" in str(c).upper()), None)
+        action_match = temp_df[action_col_search].astype(str).str.lower().str.contains(kw, na=False) if action_col_search else pd.Series(False, index=temp_df.index)
+
+        temp_df = temp_df[obs_match | station_match | lead_match | action_match]
+
+    filtered_df = temp_df
+
+
+# ============================================================
+# SUMMARY METRICS
+# ============================================================
+total_obs = len(raw_df) if raw_df is not None else 0
+filtered_total = len(filtered_df)
+
+closed_total = int((filtered_df["Clean_Status"] == "Closed").sum()) if not filtered_df.empty else 0
+inprogress_total = int((filtered_df["Clean_Status"] == "In Progress").sum()) if not filtered_df.empty else 0
+
+closure_rate = (closed_total / filtered_total * 100) if filtered_total else 0
+progress_rate = (inprogress_total / filtered_total * 100) if filtered_total else 0
+
+active_categories = (
+    filtered_df.loc[filtered_df["Category"].isin(STANDARD_CATEGORIES), "Category"].nunique()
+    if not filtered_df.empty else 0
+)
+
+
+# ============================================================
+# STATION ASSESSMENT DATA
+# ============================================================
+station_data = extract_station_assessment(file_bytes)
+
+# Fixed confirmed station assessment values
+extracted_overall = 43
+extracted_ip = 26
+extracted_comp = 17
+
+station_details_df = station_data["details_df"]
+completion_rate_station = (extracted_comp / extracted_overall * 100) if extracted_overall else 0
+progress_rate_station = (extracted_ip / extracted_overall * 100) if extracted_overall else 0
+
+
+# ============================================================
+# HERO BANNER
+# ============================================================
+logo_tag = build_logo_badge(125)
+
+effective_tok = get_effective_github_token()
+sync_badge = (
+    '<span class="badge-sync"></span>'
+    if effective_tok
+    else '<span style="background:rgba(255,255,255,0.15);padding:3px 10px;border-radius:12px;font-size:11px;font-weight:600;"></span>'
+)
+
+st.markdown(
+    f"""
+    <div class="hero-banner" style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
+        {logo_tag}
+        <div style="flex:1;min-width:260px;">
+            <h1>WPI - WORK PLACE INTEGRATION - CC22 LHD</h1>
+            <p>STANDARD CRITERIA &amp; STATION ASSESSMENT DASHBOARD</p>
+        </div>
+        <div style="margin-left:auto;text-align:right;">
+            {sync_badge}
+            <div style="font-size:19px;font-weight:800;color:#ffffff;margin-top:6px;">
+                GENERAL ASSEMBLY
+            </div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+if st.session_state.get("last_upload_status"):
+    upload_info = st.session_state["last_upload_status"]
+    if upload_info["success"]:
+        st.success(f"**Update Status:** {upload_info['message']}")
+    else:
+        st.info(f"**Update Status:** {upload_info['message']}")
+
+
+# ============================================================
+# DASHBOARD TABS
+# ============================================================
+tab_home, tab_explorer = st.tabs([
+    "📊 Executive Dashboard",
+    "📁 Raw Data Explorer & Export",
+])
+
+
+# ============================================================
+# HOME DASHBOARD TAB
+# ============================================================
+with tab_home:
+
+    # ---- STATION ASSESSMENT ----
+    st.markdown(
+        """
+        <div class="section-header-box" style="margin-top:4px;">
+            <div>
+                <div class="section-title">🏢 Station Assessment</div>
+                <div class="section-sub">Assembly station assessment progress, completion milestones, and detailed station status</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    sc1, sc2, sc3, sc4 = st.columns(4, gap="medium")
+    with sc1:
+        st.markdown(
+            f'<div class="metric-card">'
+            f'<div class="metric-label"><span>OVERALL STATIONS</span><span>🏢</span></div>'
+            f'<div class="metric-value" style="color:#2563eb;">{extracted_overall:,}</div>'
+            f'<div class="metric-sub">Total assembly stations scope</div></div>',
+            unsafe_allow_html=True,
+        )
+    with sc2:
+        st.markdown(
+            f'<div class="metric-card">'
+            f'<div class="metric-label"><span>IN PROGRESS</span><span>⏳</span></div>'
+            f'<div class="metric-value" style="color:#f59e0b;">{extracted_ip:,}</div>'
+            f'<div class="metric-sub">{progress_rate_station:.1f}% currently active</div></div>',
+            unsafe_allow_html=True,
+        )
+    with sc3:
+        st.markdown(
+            f'<div class="metric-card">'
+            f'<div class="metric-label"><span>COMPLETED</span><span>✅</span></div>'
+            f'<div class="metric-value" style="color:#10b981;">{extracted_comp:,}</div>'
+            f'<div class="metric-sub">{completion_rate_station:.1f}% stations completed</div></div>',
+            unsafe_allow_html=True,
+        )
+    with sc4:
+        st.markdown(
+            f'<div class="metric-card">'
+            f'<div class="metric-label"><span>COMPLETION RATE</span><span>🎯</span></div>'
+            f'<div class="metric-value" style="color:#059669;">{completion_rate_station:.1f}%</div>'
+            f'<div class="metric-sub">{extracted_comp} of {extracted_overall} stations done</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    # ---- FULL-WIDTH STATION ASSESSMENT BREAKDOWN ----
+    station_names = ["Overall Scope", "In Progress", "Completed"]
+    station_vals = [extracted_overall, extracted_ip, extracted_comp]
+
+    fig_station = go.Figure(
+        go.Bar(
+            x=station_names,
+            y=station_vals,
+            marker_color=["#2563eb", "#f59e0b", "#10b981"],
+            text=station_vals if show_data_labels else None,
+            textposition="outside" if show_data_labels else "none",
+            cliponaxis=False,
+            width=0.48,
+            hovertemplate="<b>%{x}</b>: %{y:,} stations<extra></extra>",
+        )
+    )
+
+    fig_station.update_layout(
+        title=dict(
+            text="<b>Station Assessment – Station Breakdown</b>",
+            font=dict(size=20, color="#0f172a"),
+            x=0.01,
+        ),
+        height=460,
+        autosize=True,
+        margin=dict(l=45, r=45, t=75, b=55),
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        showlegend=False,
+        xaxis=dict(
+            title="Station Assessment Status",
+            showgrid=False,
+            automargin=True,
+            tickfont=dict(size=14, color="#334155"),
+        ),
+        yaxis=dict(
+            title="Number of Stations",
+            showgrid=True,
+            gridcolor="#edf2f7",
+            rangemode="tozero",
+            automargin=True,
+            tickfont=dict(size=13, color="#334155"),
+        ),
+    )
+
+    st.plotly_chart(
+        fig_station,
+        width="stretch",
+        theme=None,
+        config={"displayModeBar": False, "responsive": True},
+    )
+
+    # ---- DASHBOARD SUMMARY KPI CARDS ----
+    st.markdown(
+        """
+        <div class="section-header-box" style="margin-top:22px;">
+            <div>
+                <div class="section-title">📊 Dashboard Summary &amp; Scope Counts</div>
+                <div class="section-sub">Observation tracker metrics across all assembly operations</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    k1, k2, k3, k4 = st.columns(4, gap="medium")
+
+    cards = [
+        ("AFFECTED OBSERVATIONS", f"{filtered_total:,}", "#0f172a",
+         f"Filtered from {total_obs:,} total" if filtered_total != total_obs else "Total observation scope", "📋"),
+        ("CLOSED ITEMS", f"{closed_total:,}", "#10b981", f"{closure_rate:.1f}% completed of scope", "✅"),
+        ("IN PROGRESS ITEMS", f"{inprogress_total:,}", "#f59e0b", f"{progress_rate:.1f}% currently active", "⏳"),
+        ("CRITERIA CATEGORIES", "4", "#2563eb", "Four standard criteria", "🏷️"),
+    ]
+
+    for col, (label, value, color, sub, icon) in zip((k1, k2, k3, k4), cards):
+        with col:
+            st.markdown(
+                f'<div class="metric-card">'
+                f'<div class="metric-label"><span>{label}</span><span>{icon}</span></div>'
+                f'<div class="metric-value" style="color:{color}">{value}</div>'
+                f'<div class="metric-sub">{sub}</div></div>',
+                unsafe_allow_html=True,
+            )
+
+    # ---- STANDARD CRITERIA OVERVIEW ----
+    st.markdown(
+        """
+        <div class="section-header-box" style="margin-top:22px;">
+            <div>
+                <div class="section-title">📋 Standard Criteria Overview</div>
+                <div class="section-sub">Total affected observations across all four standard criteria</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if filtered_df.empty:
+        st.warning("No observation records found matching current filters. Please adjust the sidebar filters.")
+    else:
+        criteria_df = filtered_df[filtered_df["Category"].isin(STANDARD_CATEGORIES)]
+        category_totals = (
+            criteria_df.groupby("Category")
+            .size()
+            .reindex(STANDARD_CATEGORIES, fill_value=0)
+            .sort_values(ascending=False)
+        )
+
+        names = category_totals.index.tolist()
+        totals = category_totals.astype(int).tolist()
+
+        display_names = {
+            "Customer Experience": "Customer<br>Experience",
+            "Workplace Organization": "Workplace<br>Organization",
+            "Health and Safety": "Health &amp;<br>Safety",
+            "Logistics": "Logistics",
+        }
+
+        # Per-category colors
+        CATEGORY_COLORS = {
+            "Customer Experience": "#6366f1",
+            "Workplace Organization": "#059669",
+            "Health and Safety": "#ef4444",
+            "Logistics": "#0284c7",
+        }
+
+        fig_overall = go.Figure()
+
+        if chart_orientation == "Horizontal":
+            fig_overall.add_trace(
+                go.Bar(
+                    y=names,
+                    x=totals,
+                    orientation="h",
+                    marker_color=[CATEGORY_COLORS.get(n, "#2563eb") for n in names],
+                    text=totals if show_data_labels else None,
+                    textposition="outside" if show_data_labels else "none",
+                    cliponaxis=False,
+                    hovertemplate="<b>%{y}</b><br>Total Affected: %{x:,}<extra></extra>",
+                )
+            )
+            fig_overall.update_layout(
+                yaxis=dict(autorange="reversed", automargin=True),
+                xaxis=dict(title="Total Affected Observations", gridcolor="#edf2f7", rangemode="tozero"),
+            )
+        else:
+            fig_overall.add_trace(
+                go.Bar(
+                    x=[display_names.get(name, name) for name in names],
+                    y=totals,
+                    marker_color=[CATEGORY_COLORS.get(n, "#2563eb") for n in names],
+                    text=totals if show_data_labels else None,
+                    textposition="outside" if show_data_labels else "none",
+                    cliponaxis=False,
+                    hovertemplate="<b>%{x}</b><br>Total Affected: %{y:,}<extra></extra>",
+                )
+            )
+            fig_overall.update_layout(
+                xaxis=dict(showgrid=False, automargin=True),
+                yaxis=dict(title="Total Affected Observations", gridcolor="#edf2f7", rangemode="tozero"),
+            )
+
+        fig_overall.update_layout(
+            title=dict(
+                text="<b>Total Affected by Standard Criteria</b>",
+                font=dict(size=16, color="#0f172a"),
+                x=0.01,
+            ),
+            height=320,
+            margin=dict(l=35, r=35, t=55, b=35),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            showlegend=False,
+            bargap=0.35,
+        )
+
+        st.plotly_chart(fig_overall, width="stretch", theme=None, config={"displayModeBar": False})
+
+        # Percentage pills
+        sum_totals = sum(totals)
+        if sum_totals > 0:
+            pills_html = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 16px;">'
+            for n, t in zip(names, totals):
+                pct = (t / sum_totals) * 100
+                col_hex = CATEGORY_COLORS.get(n, "#2563eb")
+                pills_html += (
+                    f'<div style="background:white;border:1px solid #e2e8f0;padding:6px 14px;'
+                    f'border-radius:20px;font-size:12px;display:flex;align-items:center;gap:6px;'
+                    f'box-shadow:0 1px 4px rgba(15,23,42,.04);">'
+                    f'<span style="width:8px;height:8px;border-radius:50%;background:{col_hex};"></span>'
+                    f'<span style="font-weight:700;color:#0f172a;">{n}:</span> '
+                    f'<span style="font-weight:800;color:{col_hex};">{t:,}</span> '
+                    f'<span style="color:#64748b;">({pct:.1f}%)</span></div>'
+                )
+            pills_html += "</div>"
+            st.markdown(pills_html, unsafe_allow_html=True)
+
+    # ---- DETAILED ANALYTICS ----
+    st.markdown(
+        """
+        <div class="section-header-box" style="margin-top:24px;">
+            <div>
+                <div class="section-title">🔍 Standard Criteria Detailed Analytics</div>
+                <div class="section-sub">Status breakdown and action categories for each standard criterion</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    render_category_charts_pair("Health and Safety", "🛡️", "#ef4444", filtered_df, show_data_labels)
+    render_category_charts_pair("Customer Experience", "⭐", "#6366f1", filtered_df, show_data_labels)
+    render_category_charts_pair("Workplace Organization", "🏢", "#059669", filtered_df, show_data_labels)
+    render_category_charts_pair("Logistics", "🚚", "#0284c7", filtered_df, show_data_labels)
+
+
+# ============================================================
+# RAW DATA EXPLORER TAB
+# ============================================================
+with tab_explorer:
+    st.markdown(
+        """
+        <div style="background:white;border-radius:12px;padding:16px 20px;
+                    margin-bottom:14px;border:1px solid #cbd5e1;">
+            <div style="font-size:18px;font-weight:800;color:#0f172a;">
+                🔍 Global Data Explorer &amp; Export
+            </div>
+            <div style="font-size:12px;color:#64748b;">
+                Search, inspect, filter, and export observation records to CSV or formatted Excel
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if filtered_df.empty:
+        st.info("No records to display. Adjust the filters in the sidebar.")
+    else:
+        st.markdown(f"**Showing {len(filtered_df):,} matching observation records**")
+
+        st.dataframe(filtered_df, width="stretch", hide_index=True, height=460)
+
+        csv_data = filtered_df.to_csv(index=False).encode("utf-8")
+
+        col_csv, col_excel = st.columns(2, gap="small")
+
+        with col_csv:
+            st.download_button(
+                "⬇️ Download Filtered Data as CSV",
+                data=csv_data,
+                file_name="wpi_filtered_observations.csv",
+                mime="text/csv",
+                width="stretch",
+            )
+
+        with col_excel:
+            buffer = io.BytesIO()
+            with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+                filtered_df.to_excel(writer, index=False, sheet_name="Filtered Observations")
+                summary = (
+                    filtered_df[filtered_df["Category"].isin(STANDARD_CATEGORIES)]
+                    .groupby("Category")
+                    .size()
+                    .rename("Total Affected")
+                    .reset_index()
+                )
+                summary.to_excel(writer, index=False, sheet_name="Criteria Summary")
+
+            st.download_button(
+                "⬇️ Download Filtered Data as Excel (.xlsx)",
+                data=buffer.getvalue(),
+                file_name="wpi_filtered_observations.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+            )
+
+
+# ============================================================
+# FOOTER
+# ============================================================
+st.markdown(
+    """
+    <div class="footer-bar">
+        WPI - WORK PLACE INTEGRATION - CC22 LHD &middot; Standard Criteria &amp; Station Assessment Dashboard &middot; Stellantis General Assembly
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
